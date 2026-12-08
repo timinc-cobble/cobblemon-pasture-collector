@@ -46,6 +46,7 @@ object PastureCollector : AbstractMod<PastureCollector.PastureCollectorConfig>(
         val pastureDropTargets: List<String> = listOf(
             "pasturecollector:pasture_collector_storage"
         )
+        val pastureProhibitedItems : List<String> = emptyList()
         val tickType: TickType = TickType.RANDOM_TICK
         val targetMon: TargetMon = TargetMon.RANDOM
         val blockTickInterval: Int = 0
