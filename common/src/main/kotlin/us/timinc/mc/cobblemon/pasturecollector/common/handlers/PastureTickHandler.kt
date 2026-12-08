@@ -136,4 +136,7 @@ object PastureTickHandler : DropHandler<PastureDropper.Context, PastureDropper, 
 
         evt.pokemonEntity.cry()
     }
+
+    override val prohibitedItems: List<ResourceLocation>
+        get() = PastureCollector.config.pastureProhibitedItems.map(ResourceLocation::parse)
 }
