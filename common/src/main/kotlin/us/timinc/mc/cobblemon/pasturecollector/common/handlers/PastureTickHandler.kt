@@ -59,51 +59,27 @@ object PastureTickHandler : DropHandler<PastureDropper.Context, PastureDropper, 
 
     override fun getLevel(evt: PasturePokemonTickedEvent): ServerLevel? = evt.collector.level as? ServerLevel
 
-    override fun handle(evt: PasturePokemonTickedEvent) {
-        if (!isRelevantEvent(evt)) return
-        val dropTargets = getDropTarget(evt) ?: return
-        val context = getContext(evt)
-        val applicableDroppers = getDroppers(context).orEmpty()
-        val readyDroppers = applicableDroppers.filter { it.isCooldownReady(context) }
-        val drops = readyDroppers.flatMap { dropper ->
-            val toDrop = dropper.lootTables.flatMap { tableId ->
-                dropFromTable(tableId, context.toLootParams(), context.level)
-            }
-
-            dropper.dropTarget?.let { overridingDropTargetId ->
-                val dropTarget = dropTargetTypes[overridingDropTargetId]?.invoke(evt)
-                    ?: return@flatMap emptyList()
-                toDrop.forEach(dropTarget::dropTo)
-                return@flatMap emptyList()
-            }
-
-            toDrop
-        }.toMutableList()
-
-        drops.addAll(processOtherDrops(evt))
-        if (DropLootTables.config.legacyMode) {
-            drops.addAll(processLegacyDrops(evt))
+    override fun getDroppers(ctx: PastureDropper.Context): List<PastureDropper>? =
+        super.getDroppers(ctx)?.map { dropper ->
+            if (dropper.isCooldownReady(ctx)) dropper
+            // TODO: DLT should ask droppers for their loot tables with the context passed through.
+            // Fake PastureDropper with empty lootTables to still advance cooldown with given ID but drop nothing.
+            else PastureDropper(
+                trigger = dropper.trigger,
+                lootTables = emptyList(),
+                conditions = dropper.conditions,
+                dropTarget = dropper.dropTarget,
+                cooldown = dropper.cooldown,
+                preserveBaseDrops = dropper.preserveBaseDrops,
+            ).also { it.id = dropper.id }
         }
-        drops.shuffle()
-
-        for (drop in drops) {
-            var toDrop = drop.copy()
-            for (dropTarget in dropTargets) {
-                toDrop = dropTarget.dropTo(toDrop)
-                if (toDrop.isEmpty) continue
-            }
-        }
-
-        applicableDroppers.forEach { it.advanceCooldown(context) }
-        cleanup(evt, drops, readyDroppers)
-    }
 
     override fun processOtherDrops(evt: PasturePokemonTickedEvent): List<ItemStack> {
         if (!PastureCollector.config.baseCobblemonLootEnabled) return listOf()
 
         val ctx = getContext(evt)
         val droppers = getDroppers(ctx) ?: emptyList()
-        if (!droppers.isEmpty() && !droppers.any(PastureDropper::preserveBaseDrops)) return emptyList()
+        if (droppers.isNotEmpty() && !droppers.any(PastureDropper::preserveBaseDrops)) return emptyList()
 
         val baseDrops = evt.pokemonEntity.form.drops.getDrops(pokemon = evt.pokemonEntity.pokemon)
         return baseDrops.mapNotNull { drop ->
@@ -131,6 +107,8 @@ object PastureTickHandler : DropHandler<PastureDropper.Context, PastureDropper, 
         drops: MutableList<ItemStack>,
         droppers: List<PastureDropper>,
     ) {
+        droppers.forEach { it.advanceCooldown(getContext(evt)) }
+
         if (!PastureCollector.config.playCryOnDrop) return
         if (drops.all { it.isEmpty }) return
 
